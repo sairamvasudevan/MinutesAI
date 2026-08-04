@@ -11,6 +11,7 @@ export default function ActiveMeeting() {
   const [transcript, setTranscript] = useState('');
   const [activeMicName, setActiveMicName] = useState('');
   
+  const isRecordingRef = useRef(false);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const recognition = useRef<any>(null);
@@ -31,6 +32,7 @@ export default function ActiveMeeting() {
         mediaRecorder.current = recorder;
         recorder.start();
         setIsRecording(true);
+        isRecordingRef.current = true;
 
         // Start Speech Recognition
         const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -39,20 +41,41 @@ export default function ActiveMeeting() {
           recognition.current.continuous = true;
           recognition.current.interimResults = true;
           
+          let finalTranscriptBuffer = '';
+
           recognition.current.onresult = (event: any) => {
-            let currentTranscript = '';
-            for (let i = 0; i < event.results.length; i++) {
-              let textChunk = event.results[i][0].transcript.trim();
-              if (textChunk && !textChunk.match(/[.!?]$/)) {
-                textChunk += '.';
+            let interimTranscript = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const textChunk = event.results[i][0].transcript;
+              if (event.results[i].isFinal) {
+                let cleanChunk = textChunk.trim();
+                if (cleanChunk && !cleanChunk.match(/[.!?]$/)) {
+                  cleanChunk += '.';
+                }
+                finalTranscriptBuffer += cleanChunk + ' ';
+              } else {
+                interimTranscript += textChunk;
               }
-              currentTranscript += textChunk + ' ';
             }
-            setTranscript(currentTranscript.trim());
+            
+            // Update the UI with both final and interim text
+            setTranscript((finalTranscriptBuffer + ' ' + interimTranscript).trim());
           };
           
           recognition.current.onerror = (event: any) => {
             console.error('Speech recognition error', event.error);
+            // Ignore no-speech errors, don't crash
+          };
+          
+          recognition.current.onend = () => {
+            // Auto-restart if the browser stops listening but the user hasn't stopped recording
+            if (isRecordingRef.current && recognition.current) {
+              try {
+                recognition.current.start();
+              } catch (e) {
+                console.error("Failed to restart speech recognition:", e);
+              }
+            }
           };
           
           recognition.current.start();
@@ -101,6 +124,7 @@ export default function ActiveMeeting() {
     }
     
     setIsRecording(false);
+    isRecordingRef.current = false;
     setIsProcessing(true);
 
     try {
